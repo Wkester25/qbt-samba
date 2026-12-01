@@ -108,6 +108,11 @@ mkdir -p "$STAGE/private/scripts" "$STAGE/private/css" "$STAGE/private/images"
 cp "$HERE/webui/scripts/samba-tab.js" "$HERE/webui/scripts/samba.js" "$HERE/webui/scripts/vpn.js" "$STAGE/private/scripts/"
 cp "$HERE/webui/css/samba.css" "$STAGE/private/css/"
 cp "$HERE/webui/images/samba-share.svg" "$HERE/webui/images/vpn-shield.svg" "$STAGE/private/images/"
+# Add the Tools menu entries. The ?v= cache id changes on every build: the
+# WebUI tells browsers to cache scripts for days, and without it an update's
+# new menu entries (like VPN...) don't show until the cache expires.
+grep -q 'samba-tab.js' "$STAGE/private/index.html" || \
+  sed -i 's#</head>#    <script src="scripts/samba-tab.js?v=${CACHEID}"></script>\n</head>#' "$STAGE/private/index.html"
 # The source files carry translation markers and placeholders that qBittorrent
 # only fills in for its built-in WebUI. Fill them in (English text).
 # The cache id changes on every build, so browsers fetch the new files after an update.
@@ -129,8 +134,6 @@ for d, _, files in os.walk(root):
                 open(p, "w", encoding="utf-8").write(t)
 PY
 sed -i "s/__QBT_SAMBA_PORT__/$PORT/" "$STAGE/private/scripts/samba.js" "$STAGE/private/scripts/vpn.js"
-grep -q 'samba-tab.js' "$STAGE/private/index.html" || \
-  sed -i 's#</head>#    <script src="scripts/samba-tab.js"></script>\n</head>#' "$STAGE/private/index.html"
 grep -q 'samba-tab.js' "$STAGE/private/index.html" || { echo "Couldn't add the Samba menu to index.html"; exit 1; }
 
 rm -rf "$DEST.new"; mkdir -p "$(dirname "$DEST")"
