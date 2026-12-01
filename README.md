@@ -206,14 +206,24 @@ Any other OpenVPN provider works the same way: upload its `.zip`, or a single
   (Options > Advanced) to the tunnel, `qbtvpn`. qBittorrent stops transferring
   whenever the VPN is down.
 - **Kill switch** adds a firewall rule for qBittorrent's user only: it can reach
-  the tunnel, your local network (shares, WebUI) and nothing else. It's in
+  the tunnel, your local network and nothing else. Local network means the
+  private ranges (10.x, 172.16-31.x, 192.168.x, link-local, multicast,
+  IPv6 fe80::/fc00::), and the WebUI can always answer your browser, wherever
+  it is (another VLAN, Tailscale, IPv6). Samba mounts are made by the kernel,
+  so the kill switch never blocks your shares. It's in
   place before qBittorrent starts at boot. It needs qBittorrent to run as its
   own user (as `install-all.sh` sets it up), not as root.
 
 How it runs:
 
 - OpenVPN runs as `qbt-vpn.service`. The whole container's internet traffic
-  goes through the tunnel while it's connected; your local network doesn't.
+  goes through the tunnel while it's connected. The private ranges (10.x,
+  172.16-31.x, 192.168.x) are routed around the tunnel, so NAS boxes and
+  browsers on other subnets or VLANs keep working.
+- If your local network uses other addresses (for example Tailscale's
+  `100.64.0.0/10`), add them to `/etc/qbt-samba/config.json` as
+  `"lan_networks": ["100.64.0.0/10"]`, run `systemctl restart qbt-samba`, then
+  toggle the kill switch off and on and reconnect.
 - If it was connected, it reconnects after a reboot. **Disconnect** turns that off.
 - Your VPN password is kept in `/etc/qbt-samba/vpn/auth.txt` (root only).
 - Uploaded configs are cleaned: lines that would run programs or write files

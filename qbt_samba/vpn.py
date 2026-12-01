@@ -17,6 +17,7 @@ import shutil
 import tempfile
 import threading
 import time
+import urllib.parse
 import zipfile
 
 log = logging.getLogger("qbt-samba.vpn")
@@ -44,8 +45,17 @@ MAX_FILES = 500
 MAX_FILE_BYTES = 1024 * 1024
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 
+# Private (local network) address ranges. They stay off the tunnel, and the
+# kill switch always lets qBittorrent reach them. Add others (a LAN with public
+# addresses, Tailscale's 100.64.0.0/10, ...) with "lan_networks" in config.json.
 LAN_V4 = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "224.0.0.0/4"]
 LAN_V6 = ["fe80::/10", "fc00::/7", "ff00::/8"]
+PRIVATE_ROUTES_V4 = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+
+
+def _netmask(prefix):
+    bits = (0xFFFFFFFF << (32 - prefix)) & 0xFFFFFFFF
+    return ".".join(str((bits >> s) & 255) for s in (24, 16, 8, 0))
 
 # What the OpenVPN log says, and what to tell the person.
 LOG_HINTS = [
@@ -366,6 +376,32 @@ class VpnManager:
             self.runner.run(["systemctl", "disable", "--now", UNIT])
             return self.status()
 
+    def lan_networks(self):
+        """(IPv4, IPv6) networks treated as the local network."""
+        import ipaddress
+        v4, v6 = list(LAN_V4), list(LAN_V6)
+        for net in self.config.get("lan_networks") or []:
+            try:
+                n = ipaddress.ip_network(str(net).strip(), strict=False)
+            except ValueError:
+                log.warning("Ignoring lan_networks entry %r: not a network", net)
+                continue
+            (v4 if n.version == 4 else v6).append(str(n))
+        return v4, v6
+
+    def _lan_routes(self):
+        """Routes that keep local networks (other VLANs and subnets behind
+        your router, NAS boxes, the browser using the WebUI) off the tunnel.
+        Without them, the VPN's default route would swallow replies to any
+        address not on the container's own subnet."""
+        import ipaddress
+        nets = PRIVATE_ROUTES_V4 + [n for n in self.lan_networks()[0] if n not in LAN_V4]
+        out = []
+        for net in nets:
+            n = ipaddress.ip_network(net)
+            out.append("route {} {} net_gateway".format(n.network_address, _netmask(n.prefixlen)))
+        return out
+
     def _write_active(self):
         src = os.path.join(self.configs_dir, self.settings["config"])
         with open(src, encoding="utf-8") as f:
@@ -387,8 +423,8 @@ class VpnManager:
             # TunnelBear's configs are IPv4 only; keep IPv6 off the tunnel.
             'pull-filter ignore "route-ipv6"',
             'pull-filter ignore "ifconfig-ipv6"',
-            "",
-        ])
+            "# Keep the local network off the tunnel.",
+        ] + self._lan_routes() + [""])
         _atomic_write(self.active_file, text)
 
     def _start(self, restart=False):
@@ -512,7 +548,9 @@ class VpnManager:
         uid = int(self.config.get("uid", 0))
         on = bool(self.settings.get("killswitch")) and uid != 0
         errors = []
-        for tool, lan in (("iptables", LAN_V4), ("ip6tables", LAN_V6)):
+        webui_port = urllib.parse.urlsplit(self.config.get("qbt_url", "")).port or 8090
+        v4, v6 = self.lan_networks()
+        for tool, lan in (("iptables", v4), ("ip6tables", v6)):
             def run(*a, tool=tool):
                 try:
                     return self.runner.run([tool, "-w"] + list(a))
@@ -531,6 +569,10 @@ class VpnManager:
                 ["-m", "owner", "!", "--uid-owner", str(uid), "-j", "RETURN"],
                 ["-o", "lo", "-j", "RETURN"],
                 ["-o", IFACE, "-j", "RETURN"],
+                # Answers from the WebUI, whatever address the browser is on
+                # (another VLAN, Tailscale, IPv6). Samba mounts are made by the
+                # kernel, not qBittorrent's user, so they're never blocked.
+                ["-p", "tcp", "--sport", str(webui_port), "-j", "RETURN"],
             ] + [["-d", net, "-j", "RETURN"] for net in lan] + [["-j", "REJECT"]]
             for rule in rules:
                 res = run("-A", CHAIN, *rule)
