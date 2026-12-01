@@ -135,6 +135,10 @@ class ManagerTests(unittest.TestCase):
         self.assertIn("dev qbtvpn", conf)
         self.assertIn("auth-user-pass " + self.v.auth_file, conf)
         self.assertTrue(conf.splitlines()[1].startswith("cd "))
+        # Local networks stay off the tunnel (other subnets, the NAS, the browser).
+        self.assertIn("route 192.168.0.0 255.255.0.0 net_gateway", conf)
+        self.assertIn("route 172.16.0.0 255.240.0.0 net_gateway", conf)
+        self.assertIn("route 10.0.0.0 255.0.0.0 net_gateway", conf)
         self.assertIn(["systemctl", "restart", vpn.UNIT], self.runner.calls)
         self.assertEqual(st["state"], "connecting")
         self.runner.ip = "10.8.0.6"
@@ -175,10 +179,24 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(added[0][3:], ["QBT_VPN", "-m", "owner", "!", "--uid-owner", "1000", "-j", "RETURN"])
         self.assertEqual(added[-1][3:], ["QBT_VPN", "-j", "REJECT"])
         self.assertIn(["iptables", "-w", "-I", "OUTPUT", "1", "-j", "QBT_VPN"], self.runner.calls)
+        rules = [c[3:] for c in added]
+        self.assertIn(["QBT_VPN", "-p", "tcp", "--sport", "8090", "-j", "RETURN"], rules)  # WebUI answers
+        self.assertIn(["QBT_VPN", "-d", "192.168.0.0/16", "-j", "RETURN"], rules)
+        self.assertLess(rules.index(["QBT_VPN", "-d", "192.168.0.0/16", "-j", "RETURN"]),
+                        rules.index(["QBT_VPN", "-j", "REJECT"]))
         self.runner.calls.clear()
         self.v.save_settings({"killswitch": False})
         self.assertIn(["iptables", "-w", "-X", "QBT_VPN"], self.runner.calls)
         self.assertFalse([c for c in self.runner.calls if c[2:3] == ["-A"]])
+
+    def test_extra_lan_networks(self):
+        self.v.config["lan_networks"] = ["100.64.0.0/10", "2001:db8::/48", "nonsense"]
+        self.ready()
+        self.v.save_settings({"killswitch": True})
+        self.assertIn(["iptables", "-w", "-A", "QBT_VPN", "-d", "100.64.0.0/10", "-j", "RETURN"], self.runner.calls)
+        self.assertIn(["ip6tables", "-w", "-A", "QBT_VPN", "-d", "2001:db8::/48", "-j", "RETURN"], self.runner.calls)
+        self.v.connect()
+        self.assertIn("route 100.64.0.0 255.192.0.0 net_gateway", open(self.v.active_file).read())
 
     def test_killswitch_refused_for_root(self):
         v = vpn.VpnManager(dict(self.cfg, uid=0), tempfile.mkdtemp(), self.runner)
