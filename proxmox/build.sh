@@ -9,7 +9,7 @@ OUT="${1:-$ROOT/qbt-stack-proxmox.sh}"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 
 tar czf "$TMP/payload.tgz" -C "$(dirname "$ROOT")" \
-  --exclude='__pycache__' --exclude='*/proxmox' --exclude='*/qbt-stack-proxmox.sh' --exclude='*/tests' \
+  --exclude='.git' --exclude='.gitignore' --exclude='.pytest_cache' --exclude='__pycache__' --exclude='*/proxmox' --exclude='*/qbt-stack-proxmox.sh' --exclude='*/tests' \
   "$(basename "$ROOT")"
 base64 -w 76 "$TMP/payload.tgz" >"$TMP/payload.b64"
 

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VPN</title>
+    <link rel="stylesheet" href="css/samba.css" />
+    <script src="scripts/vpn.js" defer></script>
+</head>
+<body>
+    <div id="banner" class="banner" hidden></div>
+
+    <section>
+        <div class="section-head">
+            <h2>Connection</h2>
+            <span id="stateBadge" class="status off">Loading...</span>
+        </div>
+        <div class="vpn-status">
+            <div><span class="muted">Location</span><strong id="statLocation">-</strong></div>
+            <div><span class="muted">VPN address</span><strong id="statIp" class="path">-</strong></div>
+            <div><span class="muted">Public IP</span><strong id="statPublic" class="path">-</strong></div>
+            <div><span class="muted">Traffic</span><strong id="statTraffic">-</strong></div>
+        </div>
+        <div id="stateError" class="result bad" hidden></div>
+        <div class="actions vpn-actions">
+            <button type="button" id="connectBtn" class="primary">Connect</button>
+            <button type="button" id="disconnectBtn" hidden>Disconnect</button>
+            <button type="button" id="checkIpBtn" class="secondary" hidden>Check public IP</button>
+        </div>
+    </section>
+
+    <section>
+        <h2>Account and location</h2>
+        <form id="vpnForm" autocomplete="off">
+            <label class="wide">VPN config files
+                <input type="file" id="configFile" accept=".zip,.ovpn,.conf" />
+                <small>For TunnelBear, download the OpenVPN config files (a .zip) from TunnelBear's Linux setup page and upload the zip as it is. Any provider's .ovpn file works too.</small>
+            </label>
+            <label>Location
+                <select name="config" id="configSelect">
+                    <option value="">Upload config files first</option>
+                </select>
+            </label>
+            <span></span>
+            <label>Username
+                <input name="username" autocomplete="off" placeholder="your TunnelBear email" />
+            </label>
+            <label>Password
+                <input name="password" type="password" autocomplete="new-password" />
+                <small id="passwordHint">Your TunnelBear account password.</small>
+            </label>
+            <div id="formResult" class="result" hidden></div>
+            <div class="actions">
+                <span class="spacer"></span>
+                <button type="submit" id="saveBtn" class="primary">Save</button>
+            </div>
+        </form>
+    </section>
+
+    <section>
+        <h2>Leak protection</h2>
+        <p class="hint">Keep torrent traffic on the VPN even if it drops. Your network shares and this WebUI keep working.</p>
+        <label class="check">
+            <input type="checkbox" id="bindToggle" />
+            Bind qBittorrent to the VPN
+            <small>qBittorrent only uses the VPN's network interface, so it stops transferring while the VPN is down.</small>
+        </label>
+        <label class="check">
+            <input type="checkbox" id="killToggle" />
+            Kill switch
+            <small id="killHint">A firewall rule blocks qBittorrent from reaching the internet any way but through the VPN.</small>
+        </label>
+    </section>
+</body>
+</html>

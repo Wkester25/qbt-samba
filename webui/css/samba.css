@@ -114,3 +114,17 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1
     td { border: none; padding: 2px 0; }
     td.row-actions { text-align: left; }
 }
+
+/* VPN window */
+.vpn-status { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 16px; margin: 10px 0; }
+.vpn-status > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.vpn-status .muted { font-size: 11px; }
+.vpn-status strong { overflow-wrap: anywhere; }
+.vpn-actions { margin-top: 10px; }
+.status.wait { color: var(--fg); background: var(--warn-bg); }
+label.wide { grid-column: 1 / -1; }
+input[type="file"] { padding: 4px; }
+label.check { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: start; margin-top: 10px; max-width: 640px; }
+label.check input { width: auto; margin: 2px 0 0; }
+label.check small { grid-column: 2; font-weight: normal; }
+@media (max-width: 560px) { .vpn-status { grid-template-columns: 1fr 1fr; } }

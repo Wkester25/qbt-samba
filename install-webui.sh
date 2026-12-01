@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the qBittorrent WebUI with the Samba Shares window added, and turns it
+# Builds the qBittorrent WebUI with the Samba Shares and VPN windows added, and turns it
 # on as qBittorrent's "alternative WebUI". Called by install.sh.
 #
 #   install-webui.sh                      download the stock WebUI for the installed version
@@ -99,15 +99,15 @@ fi
 
 [ -f "$WWW/private/index.html" ] && [ -d "$WWW/public" ] || { echo "$WWW doesn't look like a qBittorrent WebUI folder."; exit 1; }
 
-echo "==> Building the WebUI with the Samba Shares window"
+echo "==> Building the WebUI with the Samba Shares and VPN windows"
 STAGE="$TMP/webui"
 mkdir -p "$STAGE"
 cp -r "$WWW/public" "$WWW/private" "$STAGE/"
-cp "$HERE/webui/samba.html" "$STAGE/private/"
+cp "$HERE/webui/samba.html" "$HERE/webui/vpn.html" "$STAGE/private/"
 mkdir -p "$STAGE/private/scripts" "$STAGE/private/css" "$STAGE/private/images"
-cp "$HERE/webui/scripts/samba-tab.js" "$HERE/webui/scripts/samba.js" "$STAGE/private/scripts/"
+cp "$HERE/webui/scripts/samba-tab.js" "$HERE/webui/scripts/samba.js" "$HERE/webui/scripts/vpn.js" "$STAGE/private/scripts/"
 cp "$HERE/webui/css/samba.css" "$STAGE/private/css/"
-cp "$HERE/webui/images/samba-share.svg" "$STAGE/private/images/"
+cp "$HERE/webui/images/samba-share.svg" "$HERE/webui/images/vpn-shield.svg" "$STAGE/private/images/"
 # The source files carry translation markers and placeholders that qBittorrent
 # only fills in for its built-in WebUI. Fill them in (English text).
 # The cache id changes on every build, so browsers fetch the new files after an update.
@@ -128,7 +128,7 @@ for d, _, files in os.walk(root):
             if t != s:
                 open(p, "w", encoding="utf-8").write(t)
 PY
-sed -i "s/__QBT_SAMBA_PORT__/$PORT/" "$STAGE/private/scripts/samba.js"
+sed -i "s/__QBT_SAMBA_PORT__/$PORT/" "$STAGE/private/scripts/samba.js" "$STAGE/private/scripts/vpn.js"
 grep -q 'samba-tab.js' "$STAGE/private/index.html" || \
   sed -i 's#</head>#    <script src="scripts/samba-tab.js"></script>\n</head>#' "$STAGE/private/index.html"
 grep -q 'samba-tab.js' "$STAGE/private/index.html" || { echo "Couldn't add the Samba menu to index.html"; exit 1; }

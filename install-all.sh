@@ -585,6 +585,8 @@ summary() {
   if [ "$SAMBA" = yes ]; then
     echo "  ${BLD}Samba Shares${CL}        WebUI menu Tools > Samba Shares...   (API on port 8099)"
     is_unprivileged_lxc && echo "      ${YW}Shares won't mount until this LXC is privileged (README.md, 'Proxmox setup').${CL}"
+    echo "  ${BLD}VPN${CL}                 WebUI menu Tools > VPN...   (TunnelBear or any OpenVPN provider)"
+    [ -c /dev/net/tun ] || echo "      ${YW}The VPN needs /dev/net/tun in this LXC (README.md, 'VPN').${CL}"
   fi
   echo
   echo "  Install log: $LOG"

@@ -7,6 +7,7 @@
 #   - qBittorrent-nox (WebUI on port 8090)
 #   - Jackett (port 9117), wired into qBittorrent's Search tab
 #   - the Samba Shares add-on (save downloads straight to SMB/CIFS shares)
+#   - the VPN window (TunnelBear or any OpenVPN provider), with a kill switch
 #
 # The container is privileged with CIFS mounts allowed by default, because
 # Linux won't let an unprivileged container mount Samba shares.
@@ -37,13 +38,14 @@ QBT_WEBUI_PASS="${QBT_WEBUI_PASS:-}"   # empty = random, shown at the end
 QBT_WEBUI_PORT="${QBT_WEBUI_PORT:-8090}"
 INDEXER="${INDEXER:-jackett}"          # jackett, prowlarr, both, none
 SAMBA="${SAMBA:-yes}"
+VPN_TUN="${VPN_TUN:-yes}"              # yes = give the container /dev/net/tun for the VPN
 
 ASSUME_YES=0
 [ "${1:-}" = "-y" ] || [ "${1:-}" = "--yes" ] && ASSUME_YES=1
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
   echo "Run on the Proxmox host as root. Settings can be given as environment variables"
   echo "(CTID, CT_HOSTNAME, CT_CORES, CT_RAM, CT_DISK, CT_STORAGE, CT_IP, CT_PRIVILEGED,"
-  echo "QBT_WEBUI_PASS, INDEXER, SAMBA, ...); -y uses them without asking."
+  echo "QBT_WEBUI_PASS, INDEXER, SAMBA, VPN_TUN, ...); -y uses them without asking."
   exit 0
 fi
 
@@ -82,7 +84,7 @@ header() {
 ${BL}
    ┌──────────────────────────────────────────────────────────────┐
    │   qBittorrent stack LXC for Proxmox VE                       │
-   │   qBittorrent-nox  +  Jackett  +  Samba Shares               │
+   │   qBittorrent-nox  +  Jackett  +  Samba Shares  +  VPN       │
    └──────────────────────────────────────────────────────────────┘
 ${CL}
 EOF
@@ -134,6 +136,7 @@ Privileged:     $CT_PRIVILEGED$([ "$CT_PRIVILEGED" = yes ] && echo " (Samba shar
 WebUI:          port $QBT_WEBUI_PORT, user $QBT_WEBUI_USER
 Search tool:    $INDEXER
 Samba Shares:   $SAMBA
+VPN device:     $VPN_TUN$([ "$VPN_TUN" = yes ] && echo " (/dev/net/tun, for the VPN window)")
 EOF
 }
 
@@ -163,7 +166,8 @@ advanced_settings() {
     prowlarr "Prowlarr - for Sonarr/Radarr; not in qBittorrent's Search tab" \
     both     "Both" \
     none     "Neither")" || die "Cancelled. Nothing was created."
-  if wt --yesno "Install the Samba Shares add-on?" 8 60; then SAMBA=yes; else SAMBA=no; fi
+  if wt --yesno "Install the Samba Shares add-on?\n\nIt also adds the VPN window (TunnelBear or any OpenVPN provider)." 10 70; then SAMBA=yes; else SAMBA=no; fi
+  if wt --yesno "Give the container a TUN device so the VPN window can connect?" 8 70; then VPN_TUN=yes; else VPN_TUN=no; fi
 }
 
 gather() {
@@ -229,7 +233,7 @@ create_ct() {
     "$CTID" "$TMPL_STORAGE:vztmpl/$TEMPLATE"
     --hostname "$CT_HOSTNAME" --cores "$CT_CORES" --memory "$CT_RAM" --swap "$CT_SWAP"
     --rootfs "$CT_STORAGE:$CT_DISK" --net0 "$net" --ostype debian --onboot 1
-    --tags "qbittorrent;jackett" --description "qBittorrent-nox + Jackett + Samba Shares"
+    --tags "qbittorrent;jackett" --description "qBittorrent-nox + Jackett + Samba Shares + VPN"
   )
   if [ "$CT_PRIVILEGED" = yes ]; then
     args+=(--unprivileged 0 --features "nesting=1,mount=cifs")
@@ -241,6 +245,12 @@ create_ct() {
   pct create "${args[@]}" >"$WORK/create.log" 2>&1 || { cat "$WORK/create.log"; die "Creating the container failed."; }
   CT_CREATED=1
   msg_ok "Created container $CTID ($CT_HOSTNAME)"
+  if [ "$VPN_TUN" = yes ]; then
+    # Pass the host's /dev/net/tun through so OpenVPN can create its tunnel.
+    printf 'lxc.cgroup2.devices.allow: c 10:200 rwm\nlxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file\n' \
+      >>"/etc/pve/lxc/$CTID.conf"
+    msg_ok "Added /dev/net/tun for the VPN"
+  fi
   msg_info "Starting container $CTID"
   pct start "$CTID"
   msg_ok "Started container $CTID"

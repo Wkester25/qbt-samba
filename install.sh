@@ -15,7 +15,9 @@ fi
 
 echo "==> Installing packages"
 apt-get update -qq
-DEBIAN_FRONTEND=noninteractive apt-get install -y -qq cifs-utils python3 e2fsprogs >/dev/null
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq cifs-utils python3 e2fsprogs openvpn iptables iproute2 >/dev/null
+# Debian's own OpenVPN service isn't used; qbt-vpn.service runs the VPN.
+systemctl disable --now openvpn.service >/dev/null 2>&1 || true
 
 echo "==> Finding qBittorrent"
 QBT_UNIT="$(systemctl list-unit-files --type=service --no-legend 2>/dev/null | awk '{print $1}' | grep -i qbittorrent | head -n1 || true)"
@@ -52,6 +54,7 @@ echo "    service: $QBT_UNIT, runs as: $QBT_USER ($QBT_UID:$QBT_GID), WebUI: $SC
 echo "==> Installing files"
 install -d -m 755 /opt/qbt-samba
 install -m 755 qbt_samba/server.py /opt/qbt-samba/server.py
+install -m 644 qbt_samba/vpn.py /opt/qbt-samba/vpn.py
 install -d -m 700 /etc/qbt-samba
 install -d -m 755 /mnt/samba
 if [ ! -f /etc/qbt-samba/config.json ]; then
@@ -78,6 +81,8 @@ fi
 
 install -m 644 systemd/qbt-samba.service /etc/systemd/system/qbt-samba.service
 install -m 644 systemd/qbt-samba-mount.service /etc/systemd/system/qbt-samba-mount.service
+# Not enabled here: the WebUI's VPN window turns it on when you connect.
+install -m 644 systemd/qbt-vpn.service /etc/systemd/system/qbt-vpn.service
 
 # Start qBittorrent only after the shares are mounted.
 install -d -m 755 "/etc/systemd/system/$QBT_UNIT.d"
@@ -91,10 +96,19 @@ grep -q "^Before=$QBT_UNIT" /etc/systemd/system/qbt-samba-mount.service || \
 
 systemctl daemon-reload
 systemctl enable --now qbt-samba-mount.service qbt-samba.service
+# Pick up a new version of the service (with the VPN API) on updates.
+systemctl restart qbt-samba.service
+
+if [ ! -c /dev/net/tun ]; then
+  echo "NOTE: this container has no /dev/net/tun, so the VPN window can't connect yet."
+  echo "      On the Proxmox host, run (replace 105 with this container's ID):"
+  echo "        printf 'lxc.cgroup2.devices.allow: c 10:200 rwm\\nlxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file\\n' >> /etc/pve/lxc/105.conf"
+  echo "        pct reboot 105"
+fi
 
 bash ./install-webui.sh
 
 echo
-echo "Done. In the WebUI, open Tools > Samba Shares... to add a share."
+echo "Done. In the WebUI, open Tools > Samba Shares... to add a share, or Tools > VPN... to connect a VPN."
 echo "Shares will be mounted under /mnt/samba/<name>."
 echo "Check it with: systemctl status qbt-samba   and   journalctl -u qbt-samba -f"

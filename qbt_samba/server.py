@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""qbt-samba: mounts Samba (SMB/CIFS) shares for qBittorrent and exposes a
-small HTTP API that the qBittorrent WebUI "Samba" tab talks to.
+"""qbt-samba: mounts Samba (SMB/CIFS) shares for qBittorrent, manages the VPN
+(see vpn.py), and exposes a small HTTP API that the WebUI's Samba Shares and
+VPN windows talk to.
 
 Runs as root inside the qBittorrent LXC (mounting needs root). Every API
 request must carry a valid qBittorrent WebUI session cookie: the service
@@ -54,11 +55,7 @@ USER_RE = re.compile(r"^[^\x00-\x1f,=]{1,256}$")
 VERS_ALLOWED = {"", "default", "1.0", "2.0", "2.1", "3.0", "3.02", "3.1.1", "3"}
 
 
-class ApiError(Exception):
-    def __init__(self, status, message):
-        super().__init__(message)
-        self.status = status
-        self.message = message
+from vpn import ApiError, VpnManager  # noqa: E402  (vpn.py sits next to this file)
 
 
 # --------------------------------------------------------------------------
@@ -495,7 +492,7 @@ class QbtAuth:
 # HTTP API
 # --------------------------------------------------------------------------
 
-def make_handler(manager, auth, config):
+def make_handler(manager, auth, config, vpn=None):
     qbt_port = urllib.parse.urlsplit(config["qbt_url"]).port or 8090
 
     class Handler(BaseHTTPRequestHandler):
@@ -564,9 +561,9 @@ def make_handler(manager, auth, config):
 
         # ---- routing ------------------------------------------------------
 
-        def _body(self):
+        def _body(self, limit=64 * 1024):
             length = int(self.headers.get("Content-Length") or 0)
-            if length > 64 * 1024:
+            if length > limit:
                 raise ApiError(413, "Request too large")
             raw = self.rfile.read(length) if length else b""
             if not raw:
@@ -594,8 +591,13 @@ def make_handler(manager, auth, config):
                 if not auth.check(self.headers.get("Cookie", "")):
                     raise ApiError(401, "Log in to the qBittorrent WebUI first")
 
-                body = self._body() if method in ("POST", "PUT") else None
                 parts = [urllib.parse.unquote(p) for p in path.split("/")[1:]]
+                # VPN config uploads (a zip of .ovpn files, base64) are bigger.
+                limit = 12 * 1024 * 1024 if parts == ["api", "vpn", "upload"] else 64 * 1024
+                body = self._body(limit) if method in ("POST", "PUT") else None
+
+                if parts[:2] == ["api", "vpn"] and vpn is not None:
+                    return self._vpn(method, parts[2:], body)
 
                 if parts == ["api", "shares"]:
                     if method == "GET":
@@ -627,6 +629,23 @@ def make_handler(manager, auth, config):
             except Exception:
                 log.exception("Unhandled error")
                 self._send(500, {"error": "Internal error; see journalctl -u qbt-samba"})
+
+        def _vpn(self, method, rest, body):
+            if rest == [] and method == "GET":
+                return self._send(200, vpn.status())
+            if rest == [] and method == "PUT":
+                return self._send(200, vpn.save_settings(body))
+            if len(rest) == 1 and method == "POST":
+                action = rest[0]
+                if action == "upload":
+                    return self._send(200, vpn.upload(body))
+                if action == "connect":
+                    return self._send(200, vpn.connect())
+                if action == "disconnect":
+                    return self._send(200, vpn.disconnect())
+                if action == "check-ip":
+                    return self._send(200, vpn.public_ip())
+            raise ApiError(404, "Not found")
 
     return Handler
 
@@ -664,13 +683,16 @@ def main(argv=None):
 
     config = load_config(args.config)
     manager = ShareManager(config, args.state_dir)
+    vpn = VpnManager(config, args.state_dir, manager.runner)
     manager.mount_all()
     if args.mount_only:
+        # Runs before qBittorrent starts: put the VPN kill switch in place first.
+        vpn.boot()
         return
 
     auth = QbtAuth(config["qbt_url"])
     httpd = ThreadingHTTPServer((config["listen_host"], int(config["listen_port"])),
-                                make_handler(manager, auth, config))
+                                make_handler(manager, auth, config, vpn))
     if config.get("tls_cert") and config.get("tls_key"):
         import ssl
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
