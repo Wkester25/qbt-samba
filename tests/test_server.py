@@ -162,8 +162,10 @@ class ApiTests(unittest.TestCase):
         cfg = dict(server.DEFAULT_CONFIG, mount_root=os.path.join(tmp, "mnt"),
                    qbt_url="http://127.0.0.1:{}".format(qport))
         self.manager = server.ShareManager(cfg, os.path.join(tmp, "state"), runner=FakeRunner())
+        cfg.update(vpn_skip_checks=True, vpn_log=os.path.join(tmp, "vpn.log"), vpn_status=os.path.join(tmp, "st"))
+        self.vpn = server.VpnManager(cfg, os.path.join(tmp, "state"), self.manager.runner)
         auth = server.QbtAuth(cfg["qbt_url"])
-        self.api = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(self.manager, auth, cfg))
+        self.api = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(self.manager, auth, cfg, self.vpn))
         threading.Thread(target=self.api.serve_forever, daemon=True).start()
         self.origin = "http://127.0.0.1:{}".format(qport)
 
@@ -217,6 +219,15 @@ class ApiTests(unittest.TestCase):
         st, body, _ = self.req("GET", "/api/shares", cookie="SID=anything")
         self.assertEqual(st, 503)
         self.assertIn("bypass", body["error"])
+
+    def test_vpn_endpoints(self):
+        self.assertEqual(self.req("GET", "/api/vpn", cookie="SID=bad")[0], 401)
+        self.assertEqual(self.req("POST", "/api/vpn/connect", origin="http://evil.example")[0], 403)
+        st, body, _ = self.req("GET", "/api/vpn")
+        self.assertEqual((st, body["state"]), (200, "disconnected"))
+        st, body, _ = self.req("POST", "/api/vpn/connect")
+        self.assertEqual(st, 400)
+        self.assertIn("config", body["error"])
 
     def test_health_is_open(self):
         self.assertEqual(self.req("GET", "/api/health", cookie=None)[0], 200)

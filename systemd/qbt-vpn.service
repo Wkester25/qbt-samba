@@ -1,0 +1,16 @@
+[Unit]
+Description=qBittorrent VPN (OpenVPN, managed from the WebUI VPN window)
+After=network-online.target
+Wants=network-online.target
+# Stop retrying after 5 failed starts in 10 minutes (e.g. a wrong password).
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/openvpn --suppress-timestamps --config /etc/qbt-samba/vpn/active.conf
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target
